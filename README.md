@@ -32,14 +32,14 @@ check whether SquadJS can actually do X — and save you from discovering at run
 Without this skill, an assistant will confidently write plugins that look right and fail in production.
 The skill encodes the reality:
 
-- **The real capability surface.** Every event (~28 of them), every RCON/server method, and every
+- **The real capability surface.** Every event (~30 of them), every RCON/server method, and every
   object field — extracted from the SquadJS core, not guessed. See [`references/api-reference.md`](references/api-reference.md).
 - **Which signals you can trust.** `UPDATED_PLAYER_INFORMATION` is the source of truth;
   `PLAYER_DISCONNECTED` catches **clean disconnects only** (not kicks/bans) and can race to a `null` player — for complete departure detection diff `server.players` on `UPDATED_PLAYER_INFORMATION`; `NEW_GAME` marks staging *start* (~260 s before the round is
   live), not "go live"; there is **no** player position, health, or kill counter anywhere. See
   [`references/event-reliability.md`](references/event-reliability.md).
 - **The lifecycle traps that bite everyone.** Use `removeListener`/`off`, never `removeEventListener`
-  (it throws and leaks the listener — many bundled core plugins get this wrong); clear every timer in
+  (it throws and leaks the listener — core plugins did until Oct 2026, many third-party plugins still do); clear every timer in
   `unmount()`; bind handlers in the constructor; `eosID` is the primary id, `steamID` is the fallback.
 - **Ready-made templates** that already bake in the correct lifecycle, so the assistant scaffolds from
   a known-good base instead of from a buggy example.
@@ -54,6 +54,8 @@ squadjs-plugin-creator-skill/
 │   ├── api-reference.md            # full event / RCON / server / object-shape catalog
 │   ├── event-reliability.md        # which signals fire, which lie, and the reliable patterns
 │   └── installation.md             # placing the plugin in SquadJS + config.json + verification
+├── scripts/
+│   └── check-squadjs-version.mjs   # is your SquadJS (and upstream master) at the skill's baseline?
 └── templates/
     ├── minimal-plugin.js           # BasePlugin, event-reactive (no Discord, no DB)
     ├── discord-plugin.js           # DiscordBasePlugin, posts embeds to a channel
@@ -211,9 +213,10 @@ connector), keyed on `eosID`.
 | SquadJS **can** | SquadJS **cannot** |
 |---|---|
 | React to wounds, deaths, teamkills, revives, possess/unpossess | Give you player **position / grid / death coordinates** |
+| React to flag captures/neutralizations and deployables being placed; read live tickets (`server.tickets`) — Squad 10.6+ | Tell you **who** captured a flag (capture events carry only the team) |
 | Track players, squads, teams via `UPDATED_PLAYER_INFORMATION` (the reliable source of truth) | Give you player **health / HP / stamina** |
 | Handle chat commands (`CHAT_COMMAND:<name>`) and chat messages | Get one reliable event for **every** departure (`PLAYER_DISCONNECTED` is clean-disconnects-only; misses kicks/bans) |
-| Broadcast, warn, ban, switch teams; run any admin command via `rcon.execute(...)` | Fire an event when the round goes **live** (`NEW_GAME` = staging start, ~260 s early) |
+| Broadcast, warn, kick, ban, switch teams; run any admin command via `rcon.execute(...)` | Fire an event when the round goes **live** (`NEW_GAME` = staging start, ~260 s early) |
 | Post to Discord (`DiscordBasePlugin`) and persist to a DB (Sequelize connector) | Trust `teamID` right after `NEW_GAME` (it's `null` transiently) |
 
 The two-column view is the gist — the authoritative, exhaustive surface lives in
@@ -248,6 +251,21 @@ Full details, config examples, and the verification checklist are in
 [`references/installation.md`](references/installation.md).
 
 ## Compatibility
+
+**SquadJS version.** The references and templates are verified against SquadJS master
+[`ff425fd`](https://github.com/Team-Silver-Sphere/SquadJS/commit/ff425fdbcfb30ecaff17fd716d91c887920600e0)
+(2026-12-03). Older installs lack events and fields the skill relies on (`CAPTURE_ZONE_*`,
+`server.tickets`, …), and the `package.json` version (4.1.0 since 2024) cannot tell them apart. The
+skill checks this itself as its first step; to run the check by hand:
+
+```bash
+node scripts/check-squadjs-version.mjs /path/to/SquadJS
+```
+
+It reports whether your install contains that commit (or, without git, has its fingerprints) and
+whether upstream master has moved on since, in which case the skill may be out of date.
+
+**AI tools.**
 
 This skill uses the open `SKILL.md` format and works in any assistant that supports it — currently Claude
 Code, OpenAI Codex, GitHub Copilot CLI, and Gemini CLI documented above, plus the other clients listed

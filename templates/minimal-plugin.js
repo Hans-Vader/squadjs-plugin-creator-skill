@@ -53,7 +53,7 @@ export default class MyPlugin extends BasePlugin {
   async unmount() {
     // It is removeListener / off — NOT removeEventListener. The server is a Node
     // EventEmitter; removeEventListener does not exist on it and throws TypeError,
-    // leaking the listener. (Many bundled SquadJS plugins get this wrong.)
+    // leaking the listener. (Core plugins did until Oct 2026; many third-party plugins still do.)
     this.server.removeListener(`CHAT_COMMAND:${this.options.commandPrefix}`, this.onChatCommand);
     this.server.removeListener('NEW_GAME', this.onNewGame);
     this.state.clear();
@@ -63,7 +63,13 @@ export default class MyPlugin extends BasePlugin {
   async onChatCommand(data) {
     // data = { player, message (text after the command), chat, steamID, eosID, time, ... }
     // Reply privately to the caller. eosID is the primary id; steamID is the fallback.
-    await this.server.rcon.warn(data.player.eosID, 'Hello from MyPlugin!');
+    // Catch everything: an unhandled rejection from a listener ends the whole SquadJS process.
+    if (!data.player) return;
+    try {
+      await this.server.rcon.warn(data.player.eosID, 'Hello from MyPlugin!');
+    } catch (err) {
+      this.verbose(1, `Could not reply: ${err.message}`);
+    }
   }
 
   async onNewGame(data) {

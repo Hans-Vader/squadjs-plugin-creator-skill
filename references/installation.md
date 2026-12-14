@@ -61,7 +61,7 @@ live object.
 
 There is no bundled mock harness — verify against a running SquadJS instance:
 
-0. **Static check (before loading).** `grep -n removeEventListener <your-plugin>.js` must return
+0. **Static check (before loading).** `grep -n 'removeEventListener(' <your-plugin>.js` must return
    nothing — it throws at runtime and leaks the listener (use `removeListener`/`off`). Confirm
    `mount()`/`unmount()` register and remove the same listeners, and every timer is cleared.
 1. **Load check.** Start SquadJS. A schema error (e.g. a required option left at its default, a
@@ -71,8 +71,9 @@ There is no bundled mock harness — verify against a running SquadJS instance:
 3. **Exercise each path in-game / in Discord.** Trigger the real events: type the chat command,
    cause a teamkill, switch teams, etc. Watch the corresponding `verbose` output and the
    side effects (warn delivered in-game, embed posted, DB row written).
-4. **Reload check.** Disable/enable (or restart) to confirm `unmount()` runs cleanly — no
-   `removeEventListener` TypeError, no duplicated handlers, no leaked timers after a re-mount.
+4. **Unmount check.** The core never calls `unmount()` — a restart does not exercise it. Check it
+   in a script or test: `mount()`, `unmount()`, `mount()` again, then
+   `server.listenerCount(event)` must be 1 for each event, and no timer is left running.
 5. **DB plugins.** Confirm the table is created on first run and the data persists across a full
    SquadJS restart.
 
