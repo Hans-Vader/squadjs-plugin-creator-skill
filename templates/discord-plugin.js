@@ -61,17 +61,23 @@ export default class MyDiscordPlugin extends DiscordBasePlugin {
     // idiomatic and harmless (see references/event-reliability.md).
     if (!info.attacker || !info.victim) return;
 
-    await this.sendDiscordMessage({
-      embed: {
-        title: 'Teamkill',
-        color: this.options.color,
-        fields: [
-          { name: 'Attacker', value: `${info.attacker.name} (${info.attacker.eosID})` },
-          { name: 'Victim', value: `${info.victim.name} (${info.victim.eosID})` },
-          { name: 'Weapon', value: info.weapon || 'Unknown' }
-        ],
-        timestamp: (info.time instanceof Date ? info.time : new Date()).toISOString()
-      }
-    });
+    // Catch everything: a rejected promise from a listener is unhandled, and an unhandled
+    // rejection ends the whole SquadJS process (Discord outage, missing channel permission, …).
+    try {
+      await this.sendDiscordMessage({
+        embed: {
+          title: 'Teamkill',
+          color: this.options.color,
+          fields: [
+            { name: 'Attacker', value: `${info.attacker.name} (${info.attacker.eosID})` },
+            { name: 'Victim', value: `${info.victim.name} (${info.victim.eosID})` },
+            { name: 'Weapon', value: info.weapon || 'Unknown' }
+          ],
+          timestamp: (info.time instanceof Date ? info.time : new Date()).toISOString()
+        }
+      });
+    } catch (err) {
+      this.verbose(1, `Could not post the teamkill: ${err.message}`);
+    }
   }
 }

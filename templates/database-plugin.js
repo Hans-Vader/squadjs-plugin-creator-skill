@@ -97,19 +97,31 @@ export default class MyDbPlugin extends BasePlugin {
     // info = { player, oldTeamID, newTeamID }. eosID is the stable primary key.
     const p = info.player;
     if (!p || !p.eosID) return;
-    await this.safeTransaction(async (t) => {
-      const [row] = await this.models.SwitchCount.findOrCreate({
-        where: { eosID: p.eosID },
-        defaults: { steamID: p.steamID, name: p.name, count: 0 },
-        transaction: t
+    // teamID goes null and back around NEW_GAME; that is not a switch.
+    if (info.oldTeamID == null || info.newTeamID == null) return;
+    // Catch everything: an unhandled rejection from a listener ends the whole SquadJS process.
+    try {
+      await this.safeTransaction(async (t) => {
+        const [row] = await this.models.SwitchCount.findOrCreate({
+          where: { eosID: p.eosID },
+          defaults: { steamID: p.steamID, name: p.name, count: 0 },
+          transaction: t
+        });
+        await row.increment('count', { by: 1, transaction: t });
       });
-      await row.increment('count', { by: 1, transaction: t });
-    });
+    } catch (err) {
+      this.verbose(1, `Could not count the switch of ${p.eosID}: ${err.message}`);
+    }
   }
 
   async onCommand(data) {
-    const row = await this.models.SwitchCount.findByPk(data.player.eosID);
-    const n = row ? row.count : 0;
-    await this.server.rcon.warn(data.player.eosID, `You have switched teams ${n} time(s).`);
+    if (!data.player) return;
+    try {
+      const row = await this.models.SwitchCount.findByPk(data.player.eosID);
+      const n = row ? row.count : 0;
+      await this.server.rcon.warn(data.player.eosID, `You have switched teams ${n} time(s).`);
+    } catch (err) {
+      this.verbose(1, `Could not answer !${this.options.commandPrefix}: ${err.message}`);
+    }
   }
 }

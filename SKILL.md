@@ -62,7 +62,7 @@ Not for: modifying the SquadJS core itself, or non-SquadJS Discord bots.
 
 Do not rely on memory or on copied code — run each check; every one must pass:
 
-- **`grep -n removeEventListener <file>` returns nothing.** It throws `TypeError` at runtime
+- **`grep -n 'removeEventListener(' <file>` returns nothing.** It throws `TypeError` at runtime
   and leaks the listener; use `removeListener`/`off`. This is the single most common bug: the
   core plugins used it until upstream fixed them in Oct 2026 (PR #446), so plugins modelled on an
   older checkout or on third-party/example plugins very likely copied it. Fix it.
@@ -71,6 +71,12 @@ Do not rely on memory or on copied code — run each check; every one must pass:
   `clearInterval`/`clearTimeout` in `unmount()`.
 - **No invented API:** every event name you register, and every `rcon.*`/`server.*` call,
   appears in `references/api-reference.md`. If it's not there, it doesn't exist.
+- **No unguarded async handler:** every `async` method a listener or timer calls wraps its body
+  in `try { … } catch (err) { this.verbose(1, …) }`. SquadJS installs no `unhandledRejection`
+  handler, so one rejected promise — a failed Discord send, a DB lock, an RCON timeout — ends
+  the whole SquadJS process.
+- **No secret in `optionsSpecification`:** no option holds a password, key or token. SquadJS
+  sends every plugin's options to the SquadJS API every 5 minutes (`api-reference.md` §1).
 
 ### The feasibility-gate decision (where it goes wrong)
 
@@ -101,6 +107,7 @@ digraph feasibility {
 | player position / map coordinates / grid | No event or RCON command exposes player or death coordinates. The player object has no x/y/z. The only coordinates anywhere are the spawn `location` of a deployable on `DEPLOYABLE_SPAWNED`. |
 | player health / HP / stamina | Not exposed anywhere. |
 | reliable team data immediately after `NEW_GAME` | `teamID` is `null` transiently (~30 s) for many players right after `NEW_GAME`. |
+| react to the map vote (start / end / result) | No vote events exist. `server.nextLayerToBeVoted` only says a vote will pick the next layer; the result shows up as the layer at the next `NEW_GAME`. |
 | change layer / end match / disband squad | No dedicated wrapper — use `rcon.execute('Admin…')`. Wrappers exist only for `broadcast`, `warn`, `kick`, `ban`, `switchTeam`/`forceTeamChange`, `setFogOfWar`. |
 
 ## Quick reference
@@ -136,4 +143,5 @@ Three non-obvious patterns (see `references/api-reference.md` §3, §4, §7):
 | `setInterval`/`setTimeout` not cleared in `unmount` | Store the handle and clear it in `unmount` alongside listener removal. |
 | A `required: true` option whose config value equals its `default` | `BasePlugin` throws at load. Required options must be given a non-default value in config. |
 | `"plugin"` name in config ≠ exported class name | They must match exactly; SquadJS loads plugins by class name. |
+| An `sftp`/`ftp`/`password`/`apiKey` option on the plugin | Plugin options are posted to the SquadJS API every 5 minutes. For game-server files reuse `this.server.options.sftp`/`.ftp` (picked by `logReaderMode`, `api-reference.md` §11); read any other secret from an environment variable (`process.env.MY_PLUGIN_TOKEN`). The `discord`/`sequelize` connectors are safe: a connector option only carries the connector's name. |
 | Using `steamID` as the primary key | `eosID` is the primary id (always present); `steamID` is the fallback and is `null` for Epic Games Store players. |

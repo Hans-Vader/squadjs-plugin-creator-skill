@@ -39,6 +39,19 @@ export default class MyPlugin extends BasePlugin {
 `super(server, options, connectors)` resolves every option (and injects connectors) into
 `this.options`. A `required: true` option whose config value equals its `default` throws here.
 
+**Startup order — and what ends the process.** SquadJS constructs each plugin and awaits its
+`prepareToMount()` one by one, *before* `server.watch()` connects RCON, so no players, squads or
+layers exist yet. Then it calls every `mount()` in one `Promise.all` with no catch. A throw or
+rejection in `prepareToMount()` or `mount()` ends SquadJS — and so does a rejected promise from an
+async listener later, because SquadJS installs no `unhandledRejection` handler. Catch inside every
+async handler. The core never calls `unmount()` (there is no hot reload); keep it symmetric anyway,
+so a test can mount, unmount and mount again.
+
+**Plugin options are not secret.** Every 5 minutes SquadJS posts every plugin's raw options to the
+SquadJS API (`pingSquadJSAPI` in `squad-server/index.js`, commented "none of the config is
+sensitive"). Never declare an option for a password, key or token. For game-server files reuse the
+server's own credentials (§11); read any other secret from `process.env`.
+
 ---
 
 ## 2. Events — `this.server.on('NAME', handler)`
@@ -118,8 +131,8 @@ capture events (who stood on the point is not logged).
 
 ## 3. Chat commands — `CHAT_COMMAND:<name>`
 
-When a chat message contains a `!word` — matched **anywhere** in the line by `/!([^ ]+) ?(.*)/`,
-not only at the start (so `gg !bug` fires too) — SquadJS also emits `CHAT_COMMAND:<word>`, with
+When a chat message **starts** with `!word` (leading spaces allowed) — matched by
+`/^\s*!([^ ]+) ?(.*)/` since Oct 2026, so `gg !bug` does **not** fire — SquadJS also emits `CHAT_COMMAND:<word>`, with
 `word` **lowercased and stripped of the `!`**, same payload as `CHAT_MESSAGE` except `message` holds
 only the text after `word`. Register the bare word: `` this.server.on(`CHAT_COMMAND:${this.options.command}`, h) ``.
 Filter on `data.chat` (e.g. require `'ChatAdmin'` for admin-only commands). Reply privately with
@@ -127,7 +140,7 @@ Filter on `data.chat` (e.g. require `'ChatAdmin'` for admin-only commands). Repl
 
 ### Multiple / configurable / aliased trigger commands
 
-The core parses commands with a **fixed `!`**: `` data.message.match(/!([^ ]+) ?(.*)/) `` emits
+The core parses commands with a **fixed `!`**: `` data.message.match(/^\s*!([^ ]+) ?(.*)/) `` emits
 `CHAT_COMMAND:<first-word-lowercased>` with `message` set to the rest — so `!set timer 30` fires
 `CHAT_COMMAND:set` (message `"timer 30"`). One listener keys on **one** `!word`, but that word can
 come from config and you may register as many listeners as you like.
@@ -158,8 +171,8 @@ fires). Bind the handler in the constructor and pass that **same reference** to 
 on a `!`-prefixed word and keys on that one word alone. Drop to a plain `CHAT_MESSAGE` listener for: a
 configurable **prefix you parse yourself** (a `commandPrefix` that may be a string **or** array,
 possibly without a `!`, then your own subcommand/arg split — the `switch` plugin), a **multi-word**
-trigger (`!set timer` — a `CHAT_COMMAND:"set timer"` listener never fires), or a match not keyed on
-`!`. One handler then runs on **every** chat line, so match cheaply and `return` early:
+trigger (`!set timer` — a `CHAT_COMMAND:"set timer"` listener never fires), a `!word` later in the
+message, or a match not keyed on `!`. One handler then runs on **every** chat line, so match cheaply and `return` early:
 
 ```js
 onChatMessage(info) {
@@ -240,6 +253,9 @@ configurable (`doubleSwitchDelaySeconds`, default `1`).
 
 | Property | Shape |
 |---|---|
+| `id` | `id` from the server's config block — optional (only `host` is required), so it can be `undefined`; give per-server DB rows a fallback key |
+| `options` | the server's config block: `logReaderMode`, `logDir`, `sftp`, `ftp`, … (§11) |
+| `matchStartTime` | `Date` = now − `PLAYTIME_I` from `ShowServerInfo`, recomputed on every 10 s poll, so it drifts by a few seconds — compare with a tolerance. `Invalid Date` when the server omits `PLAYTIME_I`: check `Number.isFinite(+date)` |
 | `players` | array of player objects (§7) — **truth**: present ⇒ on server |
 | `squads` | array of squad objects (§7) |
 | `tickets` | `[team1Tickets, team2Tickets]` from the `ListSquads` poll (~30 s; `[]` before the first poll) — index with `teamID - 1` |
@@ -348,3 +364,26 @@ only top-level `.js` files in `plugins/`, so the entry stays a `.js` file the lo
 for this — start from one of the three templates and extract modules into the plugin's directory as
 it grows.
 
+
+## 11. Files on the game server (`ServerConfig/*.cfg` and the like)
+
+SquadJS has no file API. A plugin that reads or writes game-server files reuses the access SquadJS
+already has for the logs, chosen by `this.server.options.logReaderMode`:
+
+| `logReaderMode` | Credentials | Package (already installed with SquadJS) |
+|---|---|---|
+| `tail` | none — SquadJS runs on the game-server host | `fs.promises` |
+| `sftp` | `this.server.options.sftp` = `{ host, port, username, password }` | `ssh2-sftp-client` (via `ftp-tail`; no `yarn add`) |
+| `ftp` | `this.server.options.ftp` = `{ host, port, user, password }` | `basic-ftp` (30 s default timeout) |
+
+- `this.server.options.logDir` is `…/SquadGame/Saved/Logs`; config files live in
+  `…/SquadGame/ServerConfig/`. A path option is fine — paths are not secret, credentials are (§1).
+- Write the whole file in one call. A write truncates first, so a dropped connection leaves a short
+  or empty file: keep the original content (in memory or the DB) to restore it.
+- SFTP `put()` can resolve although the write failed: when the server rejects a write after the
+  file was opened (quota, full disk), ssh2 1.17 destroys the stream before passing on the error, so
+  only `close` fires. Read the file back and compare before you rely on it.
+- SFTP transfers have no timeout. Connect with `{ keepaliveInterval: 10e3, ...this.server.options.sftp }`
+  so a dead link errors instead of hanging.
+- `rcon.execute('AdminReloadServerConfig')` asks the server to reload its config files without a
+  restart. Which files it re-reads is not documented — verify on a live server.
