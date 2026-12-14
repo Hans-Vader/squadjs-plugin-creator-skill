@@ -54,6 +54,8 @@ squadjs-plugin-creator-skill/
 │   ├── api-reference.md            # full event / RCON / server / object-shape catalog
 │   ├── event-reliability.md        # which signals fire, which lie, and the reliable patterns
 │   └── installation.md             # placing the plugin in SquadJS + config.json + verification
+├── scripts/
+│   └── check-squadjs-version.mjs   # is your SquadJS (and upstream master) at the skill's baseline?
 └── templates/
     ├── minimal-plugin.js           # BasePlugin, event-reactive (no Discord, no DB)
     ├── discord-plugin.js           # DiscordBasePlugin, posts embeds to a channel
@@ -249,6 +251,21 @@ Full details, config examples, and the verification checklist are in
 [`references/installation.md`](references/installation.md).
 
 ## Compatibility
+
+**SquadJS version.** The references and templates are verified against SquadJS master
+[`ff425fd`](https://github.com/Team-Silver-Sphere/SquadJS/commit/ff425fdbcfb30ecaff17fd716d91c887920600e0)
+(2026-12-03). Older installs lack events and fields the skill relies on (`CAPTURE_ZONE_*`,
+`server.tickets`, …), and the `package.json` version (4.1.0 since 2024) cannot tell them apart. The
+skill checks this itself as its first step; to run the check by hand:
+
+```bash
+node scripts/check-squadjs-version.mjs /path/to/SquadJS
+```
+
+It reports whether your install contains that commit (or, without git, has its fingerprints) and
+whether upstream master has moved on since, in which case the skill may be out of date.
+
+**AI tools.**
 
 This skill uses the open `SKILL.md` format and works in any assistant that supports it — currently Claude
 Code, OpenAI Codex, GitHub Copilot CLI, and Gemini CLI documented above, plus the other clients listed

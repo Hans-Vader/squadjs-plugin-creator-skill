@@ -27,6 +27,20 @@ Not for: modifying the SquadJS core itself, or non-SquadJS Discord bots.
 
 ## Workflow
 
+0. **Check the SquadJS version.** Everything here was verified against SquadJS master `ff425fd`
+   (2026-12-03). From this skill's directory run
+   `node scripts/check-squadjs-version.mjs <squadjs-root>` — the user's install, the folder that
+   holds `squad-server/`; leave the path out if there is none — and act on what it prints:
+   - `Install: OLDER` → tell the user before designing anything and recommend updating SquadJS to
+     current master. Rebuilding a missing core feature inside the plugin (own RCON polling, own log
+     parsing) is only the fallback if they cannot update. If they stay on the old version, treat
+     `references/` as unverified for that install and check every event, method and field you use
+     in its core source.
+   - `Upstream master: … NEWER` → the skill may be out of date. Read the printed compare link for
+     changes to events, `rcon.js`, `base-plugin.js` or layers before trusting the references, and
+     tell the user.
+   - No install to check → write the requirement into your deliverable: "needs SquadJS master from
+     2026-12-03 or newer".
 1. **Brainstorm intent first.** REQUIRED SUB-SKILL: `superpowers:brainstorming`. Pin down the
    concrete behaviours the admin wants, in plain language, before any mapping.
 2. **Map each requirement → capability.** For every behaviour, find the event that triggers it

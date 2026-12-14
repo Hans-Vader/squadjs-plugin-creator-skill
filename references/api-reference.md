@@ -1,7 +1,8 @@
 # SquadJS API Reference
 
 Authoritative capability surface, extracted from the SquadJS core
-(`squad-server/index.js`, `rcon.js`, `log-parser/`). If a behaviour is not expressible with
+(`squad-server/index.js`, `rcon.js`, `log-parser/`) at master `ff425fd` (2026-12-03). For an older
+install, run the version check in `SKILL.md` step 0 first. If a behaviour is not expressible with
 something on this page, it is not possible without modifying the core — see
 `event-reliability.md` for the hard limits and the reliable patterns.
 
